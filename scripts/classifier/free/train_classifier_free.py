@@ -107,8 +107,11 @@ def main(cfg: DictConfig):
     model.train()
 
     train_loss = []
+    val_loss_mixed = []
     val_loss_cond = []
     val_loss_uncond = []
+
+    
     
     best_val = float("inf")
 
@@ -151,21 +154,30 @@ def main(cfg: DictConfig):
                 # A mean of batch means is fine here, because it's only used for the curve.
 
                 # Validation: exact per-token loss, both for labeled and unlabeled data (sum / count)
-                val_total_loss_cond, val_total_loss_uncond, val_total_tokens = 0.0, 0.0, 0
+                val_total_loss_cond, val_total_loss_uncond, val_total_loss_mixed, val_total_tokens = 0.0, 0.0, 0.0, 0
 
                 model.eval()
+                val_gen = torch.Generator(device=device).manual_seed(cfg.seed) #random generator, fixed to a seed for reproducibility
                 
                 with torch.no_grad():
                     
                     for val_inputs, val_targets, val_labels, _ in val_loader:
                         
                         val_inputs, val_targets, val_labels = val_inputs.to(device), val_targets.to(device), val_labels.to(device)
-                        
+
+                        # Taking out a fraction of labels, just as in training
+                        val_label_mask = torch.rand(val_labels.shape, generator=val_gen, device=device) < cfg.train.label_dropout
+                        val_labels_masked = val_labels.clone()
+                        val_labels_masked[val_label_mask] = model.null_class
+                        val_output_mixed = model(val_inputs, class_labels = val_labels_masked)
+                        val_total_loss_mixed += loss_fn_sum(val_output_mixed.transpose(1, 2), val_targets).item()
+
+                        # Validation on all conditionnal (labelled) data
                         val_output_cond = model(val_inputs, class_labels=val_labels)
                         # Sum of the loss over all real (non-padding) tokens
                         val_total_loss_cond += loss_fn_sum(val_output_cond.transpose(1, 2), val_targets).item()
 
-                        # Second validation with unlabeled data as an input
+                        # Third validation with unconditionnal (unlabelled) data as an input
                         val_output_uncond = model(val_inputs, class_labels=None)
                         val_total_loss_uncond += loss_fn_sum(val_output_uncond.transpose(1, 2), val_targets).item()
 
@@ -174,14 +186,16 @@ def main(cfg: DictConfig):
 
                 model.train()
 
+                val_loss_mixed.append(val_total_loss_mixed / val_total_tokens)
                 val_loss_cond.append(val_total_loss_cond / val_total_tokens)
                 val_loss_uncond.append(val_total_loss_uncond / val_total_tokens)
 
                 log.info(f"Step {step:<5}   training loss: {train_loss[-1]:.4f}")
+                log.info(f"             validation loss (mixed labels): {val_loss_mixed[-1]:.4f}")
                 log.info(f"             validation loss (cond / uncond): {val_loss_cond[-1]:.4f} / {val_loss_uncond[-1]:.4f}")
 
-                if val_loss_cond[-1] < best_val:
-                    best_val = val_loss_cond[-1]
+                if val_loss_mixed[-1] < best_val:
+                    best_val = val_loss_mixed[-1]
                     torch.save(model.state_dict(), f"{out_dir}/model.pt")
                     log.info(f"  new best val loss {best_val:.4f}, model saved")
 
@@ -191,15 +205,16 @@ def main(cfg: DictConfig):
     
     # Output Loss
     with open(f"{out_dir}/metrics.json", "w") as f:
-        json.dump({"steps": steps.tolist(), "train_loss": train_loss,
+        json.dump({"steps": steps.tolist(), "train_loss": train_loss, "val_loss_mixed": val_loss_mixed,
                    "val_loss_cond": val_loss_cond, "val_loss_uncond": val_loss_uncond,
                      "best_val_loss": best_val}, f, indent=2)
     
     # Plot Loss
     plt.figure()
     plt.plot(steps, train_loss, "r", label="Training loss")
-    plt.plot(steps, val_loss_cond, "b", label="Validation loss (labeled data)")
-    plt.plot(steps, val_loss_uncond, "g", label="Validation loss (unlabeled data)")
+    plt.plot(steps, val_loss_mixed, "b", label="Validation loss (mix labels)")
+    plt.plot(steps, val_loss_cond, "m", label="Validation loss (fully labeled data)")
+    plt.plot(steps, val_loss_uncond, "g", label="Validation loss (fully unlabeled data)")
     plt.legend()
     plt.xlabel("Step")
     plt.ylabel("Cross-entropy loss")
