@@ -1,6 +1,5 @@
 defaults:
-  - trained_model: ???
-  - new_model_head: ???
+  - model: ???
   - optimizer: adam
   - loss_fn: cross_entropy
   - _self_

@@ -40,7 +40,7 @@ def load_trained_model(model_dir: Path, vocab_size, n_classes, device: str = "cp
     model.to(device).eval()
     return model, train_cfg
 
-@hydra.main(config_path="./../../config/test_classifier_free", config_name="default", version_base=None)
+@hydra.main(config_path="./../../../config/test_classifier_free", config_name="default", version_base=None)
 def main(cfg: DictConfig):
     
     model_dir = Path(f"results/models/{cfg.trained_model.name}")

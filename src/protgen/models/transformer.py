@@ -226,7 +226,7 @@ class CFGTransformer(nn.Module):
     """Decoder-only Transformer model for autoregressive sequence generating with classifier-free guidance (CFG)"""
     
     def __init__(self, vocab_size, n_classes, embedding_dim, num_heads, ff_dim, 
-                 num_layers, max_seq_length, pad_idx=0, dropout=0.1):
+                 num_layers, max_seq_length, proj_layers = 1, pad_idx=0, dropout=0.1):
         super().__init__()
 
         if ff_dim is None:
@@ -260,7 +260,16 @@ class CFGTransformer(nn.Module):
         self.final_ln = nn.LayerNorm(embedding_dim)
 
         # output projection to vocabulary
-        self.output_proj = nn.Linear(embedding_dim, vocab_size)
+        if proj_layers == 1:
+            self.output_proj = nn.Linear(embedding_dim, vocab_size)
+
+        else:
+            self.output_proj = nn.Sequential()
+            for _ in range(proj_layers - 1):
+                self.output_proj.append(nn.Linear(embedding_dim, embedding_dim))
+                self.output_proj.append(nn.GELU())
+            self.output_proj.append(nn.Linear(embedding_dim, vocab_size))
+            
 
 
     def forward(self, x, class_labels=None, return_hidden_states=False):
