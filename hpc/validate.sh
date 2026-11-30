@@ -8,25 +8,21 @@
 #BSUB -o hpc/logs/validate_%J.out
 #BSUB -e hpc/logs/validate_%J.err
 
-# The whole validation, every sample set at once:   bsub < hpc/validate.sh
+# Validate every sample set there is, sequences and structures:   bsub < hpc/validate.sh
 #
 # Run `bash hpc/setup_env.sh` once before this, to install the environment and download the
-# ESMFold weights.
+# ESMFold weights. A sample CSV that has not been generated yet is skipped with a message rather
+# than failing the job, so this can be submitted while generation is still running.
 #
-# Three stages, in order:
-#   1. sequence metrics for every set in ONE eval.py run, grouped by `setting`, into
-#      results/eval/validation/ - validity, novelty, uniqueness, entropy, k-mer divergence,
-#      within-set diversity and the nearest-neighbour family fractions. No GPU needed.
-#   2. structures, one eval.py --fold per set into results/eval/<name>/. A set whose pdb/ is
-#      already there is skipped, so re-submitting this job only folds what is new.
-#   3. compare_structures.py across every folded set, with control_real supplying the TM panel.
+# Walltime: folding is the whole cost, at roughly 40 minutes per 256-sequence set on a V100 -
+# hpc/eval_mlp.sh did three of them inside 2:00. The sweep in hpc/generate_classifier_guidance.sh
+# is 3 families x 5 lambdas, so sixteen sets with the baseline, which does not fit in 12:00 at
+# full size. Set LIMIT below to fold a subsample of each set, find the lambda worth having, and
+# then fold that one set at full size. Sets already folded are skipped, so that second submission
+# only does the new work.
 #
-# A sample CSV that does not exist yet is skipped with a message rather than failing the job, so
-# this can be submitted before every model has been sampled.
-#
-# FOLD_LIMIT folds only the first N sequences of each set. Folding is the expensive stage - 256
-# sequences per set, and a 3-family x 4-lambda sweep is twelve sets - so a sweep is worth folding
-# at FOLD_LIMIT=64 to find the lambda you want, and then once at full size for that one.
+# Stage 1 needs no GPU. To get the sequence table - which is where the steering result actually
+# lives - without queueing, run those two commands on the login node instead.
 #
 # Uncomment the #BSUB -u/-B/-N lines to be emailed when the job starts and ends.
 ##BSUB -u <EMAIL_ADDRESS>
@@ -35,68 +31,54 @@
 
 set -eu
 cd /dtu/blackhole/08/223976/02456-autoregressive-project
-source hpc/env.sh   # uv on the PATH, caches off the home quota
+source hpc/env.sh
 
-FOLD_LIMIT="${FOLD_LIMIT:-}"
+# Sequences per set to fold, empty for all of them. Only stage 2 reads it.
+LIMIT=
 
-# control_real comes first: it is the reference panel in stage 3 and the yardstick for every
-# number in stage 1.
+# control_real first: it is the yardstick for every number in stage 1 and the TM-score panel in
+# stage 3. The guided sets are a glob because there is one CSV per family and lambda.
 SETS=""
-for candidate in \
+for samples in \
     results/sequences/control_real.csv \
     results/sequences/control_shuffled.csv \
     results/sequences/mlp/simple_mlp_baseline_256seq.csv \
     results/sequences/transformer/best_transformer_256seq.csv \
     results/sequences/steered_guided/*.csv
 do
-    if [ -f "$candidate" ]; then
-        SETS="$SETS $candidate"
+    if [ -f "$samples" ]; then
+        SETS="$SETS $samples"
     else
-        echo "skipping $candidate: not there yet"
+        echo "skipping $samples: not there yet"
     fi
 done
 
-if [ -z "$SETS" ]; then
-    echo "no sample CSVs found; nothing to do" >&2
-    exit 1
-fi
-
-echo
-echo "================ 1. sequence metrics, every set in one run ================"
+# Every set in one eval.py run, grouped by the `setting` column each CSV carries: validity,
+# novelty, uniqueness, entropy, k-mer divergence, within-set diversity and the nearest-neighbour
+# family fractions. One run rather than one per set, so the reference is indexed once.
 uv run python eval/collect_samples.py --out results/sequences/validation_set.csv $SETS
 uv run python eval/eval.py --samples results/sequences/validation_set.csv \
     --out results/eval/validation
 
-echo
-echo "================ 2. structures, one set at a time ================"
+# The structures, one set per directory, because compare_structures.py takes a directory as a
+# set and a combined --fold run would pile every lambda into one pdb/. A set whose pdb/ is already
+# there is left alone: control_real, control_shuffled and the MLP baseline are folded already.
 for samples in $SETS; do
     name=$(basename "$samples" .csv)
     if [ -d "results/eval/$name/pdb" ]; then
-        echo "skipping $name: results/eval/$name/pdb is already there"
+        echo "skipping $name: already folded"
         continue
     fi
-    echo "--- folding $name"
-    # shellcheck disable=SC2086  # an empty FOLD_LIMIT must expand to no argument at all
     uv run --group eval python eval/eval.py --samples "$samples" --fold \
-        --out "results/eval/$name" ${FOLD_LIMIT:+--limit $FOLD_LIMIT}
+        --out "results/eval/$name" ${LIMIT:+--limit $LIMIT}
 done
 
-echo
-echo "================ 3. comparing the folded sets ================"
+# 3. Fold, secondary structure, compactness and structural diversity across the sets that have
+# structures, with control_real as the panel of real folds to score against.
 FOLDED=""
 for samples in $SETS; do
     name=$(basename "$samples" .csv)
     [ -d "results/eval/$name/pdb" ] && FOLDED="$FOLDED $name=results/eval/$name"
 done
-
-if [ -z "$FOLDED" ]; then
-    echo "nothing folded, so no comparison" >&2
-    exit 0
-fi
-
 uv run --group eval python eval/compare_structures.py --out results/structure_comparison \
     --reference control_real --sets $FOLDED
-
-echo
-echo "done. results/eval/validation/summary.csv is the sequence table,"
-echo "results/structure_comparison/summary.csv the structural one."
