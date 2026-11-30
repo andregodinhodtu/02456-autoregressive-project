@@ -8,6 +8,7 @@ from protgen.metrics.sequences import (
     js_divergence,
     kmer_distribution,
     longest_run,
+    mean_pairwise_identity,
     read_reference,
     read_sequences,
     sequence_metrics,
@@ -17,5 +18,5 @@ from protgen.metrics.sequences import (
 )
 
 __all__ = ["DEFAULT_TOP_K", "NearestFinder", "controls", "entropy_bits", "identity", "is_valid",
-           "js_divergence", "kmer_distribution", "longest_run", "read_reference",
+           "js_divergence", "kmer_distribution", "longest_run", "mean_pairwise_identity", "read_reference",
            "read_sequences", "sequence_metrics", "set_metrics", "summarize", "write_sequences"]

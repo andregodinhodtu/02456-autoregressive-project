@@ -60,9 +60,12 @@ import pandas as pd
 
 from protgen.metrics import (
     DEFAULT_TOP_K,
+    is_valid,
+    mean_pairwise_identity,
     read_reference,
     read_sequences,
     sequence_metrics,
+    set_metrics,
     summarize,
 )
 
@@ -147,6 +150,15 @@ def main():
 
     table = sequence_metrics(samples, reference, top_k=args.top_k,
                              log=lambda message: print(message, flush=True))
+    
+    # The family of the nearest reference sequence, when the reference is labelled. The frame is
+    # filtered here exactly as read_reference filters it, so the index the finder returned lines up
+    # with these rows.
+    labels = read_sequences(args.reference)
+    labels = labels[labels["sequence"].map(is_valid)].reset_index(drop=True)
+    if "family" in labels.columns:
+        table["nearest_family"] = [labels["family"].iat[int(i)] if pd.notna(i) else None
+                                   for i in table["nearest_index"]]
 
     if args.fold:
         from protgen.metrics.fold import fold, pick_device
@@ -164,9 +176,36 @@ def main():
     written.to_csv(out / "eval.csv", index=False)
 
     summary = summarize(table)
+
     if args.fold:
         for setting, group in table.groupby("setting", sort=False):
             summary.loc[setting, "mean_plddt"] = group["mean_plddt"].mean()
+
+    for setting, group in table.groupby("setting", sort=False):
+        valid = group[group["valid"]]["sequence"]
+        for name, value in set_metrics(valid, reference).items():
+            if name != "n_reference":
+                summary.loc[setting, name] = value
+        summary.loc[setting, "mean_pairwise_identity"] = mean_pairwise_identity(valid)
+
+    # Where the nearest reference protein sits, as a fraction per family: flat for an unsteered
+    # set, concentrated on the target for a steered one. The families come from the reference, so
+    # one no sample reached is 0.0 rather than a missing column.
+    if "nearest_family" in table.columns:
+        families = sorted(labels["family"].unique())
+        for setting, group in table.groupby("setting", sort=False):
+            assigned = group.loc[group["valid"], "nearest_family"].dropna()
+            fractions = assigned.value_counts(normalize=True)
+            for family in families:
+                summary.loc[setting, f"frac_nearest_{family}"] = float(fractions.get(family, 0.0))
+            # A sample set that says which family it was steered towards gets its agreement with
+            # it; `family` is "none" for an unguided set, which is not one of the labels.
+            if "family" in group.columns:
+                steered = group[group["valid"] & group["family"].isin(families)]
+                if len(steered):
+                    summary.loc[setting, "frac_nearest_is_target"] = float(
+                        (steered["nearest_family"] == steered["family"]).mean())
+    
     summary.to_csv(out / "summary.csv")
 
     print("\n" + summary.T.to_string(float_format=lambda value: f"{value:.3f}"))

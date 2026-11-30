@@ -189,6 +189,10 @@ def sequence_metrics(samples, reference, *, top_k=DEFAULT_TOP_K, log=None):
                       computed within each `setting` group, because a sequence being a duplicate
                       of one in a different set says nothing, and its mean over a setting is the
                       fraction of distinct sequences.
+    entropy_bits      Shannon entropy of the residue composition, NaN for an invalid sample.
+                      Low means low-complexity filler.
+    longest_run       longest run of one repeated residue, NaN for an invalid sample. Flags the
+                      `AAAAA...` collapse every other metric here reads as a fine sequence.
     """
     frame = samples.copy()
     if "setting" not in frame:
@@ -197,15 +201,28 @@ def sequence_metrics(samples, reference, *, top_k=DEFAULT_TOP_K, log=None):
 
     frame["valid"] = [is_valid(sequence) for sequence in sequences]
 
+    # Both are undefined for an empty sequence - longest_run would raise on it - so an invalid
+    # sample gets NaN, as it does for every other metric here.
+    frame["entropy_bits"] = [entropy_bits(sequence) if valid else np.nan for sequence, valid in zip(sequences, frame["valid"])]
+    frame["longest_run"] = [longest_run(sequence) if valid else np.nan for sequence, valid in zip(sequences, frame["valid"])]
+
     if log:
         log(f"indexing {len(reference)} reference sequences")
+
+        
     finder = NearestFinder(list(reference), top_k=top_k)
-    nearest = []
+    nearest_identity, nearest_index = [], []
     for done, (sequence, valid) in enumerate(zip(sequences, frame["valid"]), start=1):
-        nearest.append(finder.nearest(sequence)[1] if valid else np.nan)
+        index, score = finder.nearest(sequence) if valid else (None, float("nan"))
+        nearest_identity.append(score)
+        nearest_index.append(index)
         if log and done % 100 == 0:
             log(f"  nearest reference {done}/{len(sequences)}")
-    frame["nearest_identity"] = nearest
+    frame["nearest_identity"] = nearest_identity
+    # Nullable so a missing neighbour stays missing instead of turning the column into floats.
+    frame["nearest_index"] = pd.array(nearest_index, dtype="Int64")
+
+
 
     frame["is_unique"] = True
     for _, group in frame.groupby("setting", sort=False):
@@ -232,6 +249,26 @@ def set_metrics(sequences, reference, *, k_max=3):
                                                          kmer_distribution(reference, k))
     return metrics
 
+def mean_pairwise_identity(sequences, *, sample=50, seed=0):
+    """Mean identity between random pairs of a set: how similar the samples are to each other.
+
+    High is mode collapse - the same protein again with a few substitutions - which `is_unique`
+    counts as distinct and `nearest_identity` counts as novel. Read it against the real control:
+    real proteins of one family are not unrelated to each other either.
+
+    Every pair would be O(n^2) alignments, so `sample` random pairs are drawn instead, the same
+    estimate `compare_structures.py` makes for structures. The sequences have to be valid.
+    """
+    sequences = list(sequences)
+    if len(sequences) < 2:
+        return float("nan")
+    rng = np.random.default_rng(seed)
+    scores = []
+    for _ in range(sample):
+        i, j = rng.choice(len(sequences), size=2, replace=False)
+        scores.append(identity(sequences[i], sequences[j]))
+    return float(np.mean(scores))
+
 
 def summarize(table):
     """The set-level view of a `sequence_metrics` table, as one row per setting.
@@ -247,5 +284,7 @@ def summarize(table):
             "frac_valid": float(group["valid"].mean()),
             "frac_unique": float(group["is_unique"].mean()),
             "nearest_identity_median": float(valid["nearest_identity"].median()),
+            "entropy_bits_median": float(valid["entropy_bits"].median()),
+            "longest_run_max": float(valid["longest_run"].max()),
         }
     return pd.DataFrame(rows).T.rename_axis("setting")
