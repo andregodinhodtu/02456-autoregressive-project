@@ -248,7 +248,11 @@ def main(cfg: DictConfig):
         "family":   family if family is not None else "none",
         "lambda":   guidance_scale,
     })
-    out_file = Path(out_dir) / f"sequences_{setting}.csv"
+    with:
+        seq_dir = Path(cfg.out.sequences_dir)
+        seq_dir.mkdir(parents=True, exist_ok=True)
+        model = Path(cfg.trained_models.transformer).name
+        out_file = seq_dir / f"{model}_{setting}_{len(decoded_sequences)}seq.csv"
     df_decoded.to_csv(out_file, index=False)
     log.info(f"{len(decoded_sequences)} decoded sequences have been written to {out_file}!" + "\n")
 
