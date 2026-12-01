@@ -229,7 +229,15 @@ results/*
 !results/models/README.md
 !results/test/
 !results/test_classifier_guidance/
-!results/eval/validation
+# results/eval/validation/ is the stage 1 table every steering number in the report is read off:
+# one eval.csv row per generated sequence and one summary.csv row per sample set. results/eval/
+# has to be re-included before anything inside it can be, and its contents re-excluded so the
+# per-set fold directories beside it stay out. pdb/ is excluded on its own, because folding writes
+# one structure per sequence and those are megabytes each.
+!results/eval/
+results/eval/*
+!results/eval/validation/
+results/eval/validation/pdb/
 
 # Job logs, but hpc/logs/ itself is kept: LSF opens a job's .out/.err before the script runs, so a
 # missing directory fails the job rather than being created by it, and it has to survive a clone.
