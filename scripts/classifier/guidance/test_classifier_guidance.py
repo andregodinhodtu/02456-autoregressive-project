@@ -187,6 +187,14 @@ def main(cfg: DictConfig):
     # accuracy
     pos_correct  = torch.zeros(n_pos)
 
+    # Change to plot cool things 
+    # The same probabilities, but conditioned on the true family: (true, position, predicted).
+    # The pooled version above averages over all three true classes, so on a balanced test set
+    # every curve tends to 1/3 however good the head is; this one keeps the classes apart.
+    
+    cls_count    = torch.zeros(n_classes, n_pos)
+    cls_prob_sum = torch.zeros(n_classes, n_pos, n_classes)
+
     with torch.no_grad():
 
         for inputs, _, labels, lengths in test_loader:
@@ -225,6 +233,12 @@ def main(cfg: DictConfig):
             pos_prob_sum.index_add_(0, t_cpu, probs[b, t].float().cpu())
             pos_conf_sum.index_add_(0, t_cpu, conf[b, t].float().cpu())
             pos_correct.index_add_(0, t_cpu, (preds[b, t] == targets[b, t]).float().cpu())
+
+            # Flatten (true class, position) into one index so index_add_ can take it in one go
+            y    = targets[b, t].cpu()
+            flat = y * n_pos + t_cpu
+            cls_count.view(-1).index_add_(0, flat, torch.ones(len(flat)))
+            cls_prob_sum.view(-1, n_classes).index_add_(0, flat, probs[b, t].float().cpu())
 
     test_loss         = total_loss / total_pos
     test_loss_batches = np.mean(batch_means)
@@ -266,43 +280,71 @@ def main(cfg: DictConfig):
     by_pos.to_csv(f"{out_dir}/test_by_position.csv", index=False)
     log.info("\n" + by_pos.head(10).to_string(index=False, float_format="%.4f"))
 
+    # One block of rows per true family, so each panel of the figure below is a filter on this
+    frames = []
+    for name, c in test_set.fam_to_idx.items():
+        keep_c = cls_count[c] > 0
+        n_c    = cls_count[c][keep_c]
+        frame  = pd.DataFrame({
+            "true_family": name,
+            "position":    torch.arange(n_pos)[keep_c].numpy(),
+            "n":           n_c.numpy(),
+        })
+        for other, c2 in test_set.fam_to_idx.items():
+            frame[f"p_{other}"] = (cls_prob_sum[c][keep_c][:, c2] / n_c).numpy()
+        frames.append(frame)
+    by_class = pd.concat(frames, ignore_index=True)
+    by_class.to_csv(f"{out_dir}/test_by_family.csv", index=False)
+
     chance = 1 / n_classes
 
     # Cut the x-axis where too few sequences are left to mean anything
     enough = by_pos["n"] >= 0.1 * by_pos["n"].max()
     x_max  = by_pos.loc[enough, "position"].max()
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.5), sharex=True, sharey=True)
+    # Figure 1: how sure it is against how often it is right, over the whole test set
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    ax.plot(by_pos["position"], by_pos["confidence"], "k", lw=1.8, label="Confidence (mean max prob)")
+    ax.plot(by_pos["position"], by_pos["accuracy"], "g", lw=1.8, label="Accuracy")
+    ax.axhline(chance, ls=":", c="grey", lw=1, label=f"Chance ({chance:.2f})")
+    ax.fill_between(by_pos["position"], by_pos["confidence"], by_pos["accuracy"],
+                    color="grey", alpha=0.15)
+    ax.set_title(f"Confidence vs accuracy, test set (n = {int(by_pos['n'].iloc[0])} sequences)")
+    ax.set_xlabel("Position (tokens seen - 1)")
+    ax.set_ylabel("Probability")
+    ax.set_xlim(0, x_max)
+    ax.set_ylim(0, 1.02)
+    ax.grid(alpha=0.25, lw=0.5)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    fig.savefig(f"{out_dir}/test_by_position.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
 
-    # Left: where the probability mass goes, family by family
-    for name in test_set.fam_to_idx:
-        ax1.plot(by_pos["position"], by_pos[f"p_{name}"], lw=1.8, label=name)
-    ax1.axhline(chance, ls=":", c="grey", lw=1)
-    ax1.set_title("Mean predicted probability per family")
-    ax1.set_xlabel("Position (tokens seen - 1)")
-    ax1.set_ylabel("Probability")
-    ax1.legend(title="Family", frameon=False)
-
-    # Right: how sure it is, against how often it is right
-    ax2.plot(by_pos["position"], by_pos["confidence"], "k", lw=1.8, label="Confidence (mean max prob)")
-    ax2.plot(by_pos["position"], by_pos["accuracy"], "g", lw=1.8, label="Accuracy")
-    ax2.axhline(chance, ls=":", c="grey", lw=1, label=f"Chance ({chance:.2f})")
-    ax2.fill_between(by_pos["position"], by_pos["confidence"], by_pos["accuracy"],
-                     color="grey", alpha=0.15)
-    ax2.set_title("Confidence vs accuracy")
-    ax2.set_xlabel("Position (tokens seen - 1)")
-    ax2.legend(frameon=False)
-
-    for ax in (ax1, ax2):
+    # Figure 2: where the probability mass goes, one panel per true family. The pooled version
+    # averages over all three true classes, so on a balanced test set every curve tends to 1/3
+    # however good the head is. The target family is solid and the two it could be confused with
+    # are dashed, so each panel is read on its own.
+    fig, axes = plt.subplots(1, n_classes, figsize=(4.2 * n_classes, 4.0),
+                             sharex=True, sharey=True)
+    axes = np.atleast_1d(axes)
+    for ax, (name, c) in zip(axes, test_set.fam_to_idx.items()):
+        group = by_class[by_class["true_family"] == name]
+        for other in test_set.fam_to_idx:
+            ax.plot(group["position"], group[f"p_{other}"], lw=1.8, label=other,
+                    ls="-" if other == name else "--")
+        ax.axhline(chance, ls=":", c="grey", lw=1)
+        ax.set_title(f"True family: {name}  (n = {int(group['n'].iloc[0])})")
+        ax.set_xlabel("Position (tokens seen - 1)")
         ax.set_xlim(0, x_max)
         ax.set_ylim(0, 1.02)
         ax.grid(alpha=0.25, lw=0.5)
         ax.spines[["top", "right"]].set_visible(False)
-
-    fig.suptitle(f"Family prediction along the sequence, test set  "
-                 f"(n = {int(by_pos['n'].iloc[0])} sequences)")
+    axes[0].set_ylabel("Mean predicted probability")
+    axes[-1].legend(title="Predicted", frameon=False)
+    fig.suptitle("Family prediction along the sequence, by true family")
     fig.tight_layout()
-    fig.savefig(f"{out_dir}/test_by_position.png", dpi=150, bbox_inches="tight")
+    fig.savefig(f"{out_dir}/test_by_family.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 if __name__ == "__main__":

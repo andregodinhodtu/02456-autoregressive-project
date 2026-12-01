@@ -15,11 +15,12 @@
 # than failing the job, so this can be submitted while generation is still running.
 #
 # Walltime: folding is the whole cost, at roughly 40 minutes per 256-sequence set on a V100 -
-# hpc/eval_mlp.sh did three of them inside 2:00. The sweep in hpc/generate_classifier_guidance.sh
-# is 3 families x 5 lambdas, so sixteen sets with the baseline, which does not fit in 12:00 at
-# full size. Set LIMIT below to fold a subsample of each set, find the lambda worth having, and
-# then fold that one set at full size. Sets already folded are skipped, so that second submission
-# only does the new work.
+# hpc/eval_mlp.sh did three of them inside 2:00. With both sweeps there are now 37 sample sets:
+# 3 families x 5 lambdas plus a baseline from hpc/generate_classifier_guidance.sh, 3 families x
+# 6 omegas plus a baseline from hpc/generate_classifier_free.sh, and the controls, the MLP and
+# the transformer. That is nowhere near 12:00 at full size. Set LIMIT below to fold a subsample
+# of each set, find the scales worth having, and then fold those at full size. Sets already
+# folded are skipped, so that second submission only does the new work.
 #
 # Stage 1 needs no GPU. To get the sequence table - which is where the steering result actually
 # lives - without queueing, run those two commands on the login node instead.
@@ -44,7 +45,8 @@ for samples in \
     results/sequences/control_shuffled.csv \
     results/sequences/mlp/simple_mlp_baseline_256seq.csv \
     results/sequences/transformer/best_transformer_256seq.csv \
-    results/sequences/steered_guided/*.csv
+    results/sequences/steered_guided/*.csv \
+    results/sequences/steered_cfg/*.csv
 do
     if [ -f "$samples" ]; then
         SETS="$SETS $samples"

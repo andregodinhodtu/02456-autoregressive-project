@@ -131,18 +131,18 @@ hydra:
   runtime:
     version: 1.3.8
     version_base: '1.3'
-    cwd: /dtu/blackhole/08/223976/02456-autoregressive-project
+    cwd: /Users/andregodinho/Documents/GitHub/02456-autoregressive-project
     config_sources:
     - path: hydra.conf
       schema: pkg
       provider: hydra
-    - path: /dtu/blackhole/08/223976/02456-autoregressive-project/config/test_classifier_guidance
+    - path: /Users/andregodinho/Documents/GitHub/02456-autoregressive-project/config/test_classifier_guidance
       schema: file
       provider: main
     - path: ''
       schema: structured
       provider: schema
-    output_dir: /dtu/blackhole/08/223976/02456-autoregressive-project/results/test_classifier_guidance/runs/transformer/best_transformer/head/best_head_for_best_transformer
+    output_dir: /Users/andregodinho/Documents/GitHub/02456-autoregressive-project/results/test_classifier_guidance/runs/transformer/best_transformer/head/best_head_for_best_transformer
     choices:
       loss_fn: cross_entropy
       hydra/env: default
