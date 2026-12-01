@@ -92,8 +92,8 @@ def main(cfg: DictConfig):
         target_idx = None
         target_labels = None
         guidance_scale = 0.0
-        setting = "unguided"
-        log.info("No family given: generating from the transformer alone (omega = 0)")
+        setting = "cfg_unguided"
+        log.info("No family given: generating from the CFG model unconditionally")
     else:
         if family not in train_set.fam_to_idx:
             raise ValueError(f"Unknown family '{family}', expected one of {list(train_set.fam_to_idx)}")

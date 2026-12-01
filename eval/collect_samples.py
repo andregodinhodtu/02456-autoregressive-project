@@ -16,7 +16,8 @@ Example:
         results/sequences/control_real.csv \\
         results/sequences/control_shuffled.csv \\
         results/sequences/transformer/best_transformer_256seq.csv \\
-        results/sequences/steered_guided/*.csv
+        results/sequences/steered_guided/*.csv \\
+        results/sequences/steered_cfg/*.csv 
 
     uv run python eval/eval.py --samples results/sequences/validation_set.csv \\
         --out results/eval/validation
