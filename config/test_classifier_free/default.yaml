@@ -5,6 +5,8 @@ defaults:
 trained_model:
   name: ???
 
+seed: 42
+
 data:
   test: data/test.csv
 
@@ -13,7 +15,7 @@ test:
 
 hydra:
   run:
-    dir: results/test/runs/${trained_model.name}
+    dir: results/test_classifier_free/runs/${trained_model.name}
   job_logging:
     formatters:
       simple:

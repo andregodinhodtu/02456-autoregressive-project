@@ -1,11 +1,9 @@
 defaults:
   - _self_
 
-trained_models:
-  # e.g. best_transformer
-  transformer: ???
-  # e.g. head_ffnn
-  head: ???
+trained_model:
+  name: ???
+
 
 seed: 42
 
@@ -24,15 +22,16 @@ generate:
 
 hydra:
   run:
-    dir: results/generate_classifier_free/runs/${trained_models.transformer}/${trained_models.head}/${hydra.job.override_dirname}
+    dir: results/generate_classifier_free/runs/${trained_model.name}/${hydra.job.override_dirname}
   sweep:
     dir: results/generate_classifier_free/sweeps
-    subdir: ${trained_models.transformer}/${trained_models.head}/${hydra.job.override_dirname}
+    subdir: ${trained_model.name}/${hydra.job.override_dirname}
   job:
     config:
       override_dirname:
-        exclude_keys: [trained_models.transformer, trained_models.head]
+        exclude_keys:
+          - trained_model.name
   job_logging:
     formatters:
       simple:
-        format: "%(message)s"ß
+        format: "%(message)s"

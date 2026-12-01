@@ -1,0 +1,10 @@
+- model=transformer
+- model.num_layers=4
+- model.embedding_dim=256
+- model.num_heads=8
+- model.proj_layers=2
+- train.label_dropout=0.25
+- optimizer=adam
+- optimizer.lr=0.001
+- train.epochs=50
+- train.val_every_step=200

@@ -130,18 +130,18 @@ hydra:
   runtime:
     version: 1.3.8
     version_base: '1.3'
-    cwd: /dtu/blackhole/08/223976/02456-autoregressive-project
+    cwd: /dtu/blackhole/12/223826/02456-autoregressive-project
     config_sources:
     - path: hydra.conf
       schema: pkg
       provider: hydra
-    - path: /dtu/blackhole/08/223976/02456-autoregressive-project/config/test_generative
+    - path: /dtu/blackhole/12/223826/02456-autoregressive-project/config/test_generative
       schema: file
       provider: main
     - path: ''
       schema: structured
       provider: schema
-    output_dir: /dtu/blackhole/08/223976/02456-autoregressive-project/results/test/runs/transformer/best_transformer
+    output_dir: /dtu/blackhole/12/223826/02456-autoregressive-project/results/test/runs/transformer/best_transformer
     choices:
       loss_fn: cross_entropy
       hydra/env: default

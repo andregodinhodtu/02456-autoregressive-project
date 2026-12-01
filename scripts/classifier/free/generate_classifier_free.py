@@ -93,14 +93,14 @@ def main(cfg: DictConfig):
         target_labels = None
         guidance_scale = 0.0
         setting = "unguided"
-        log.info("No family given: generating from the transformer alone (lambda = 0)")
+        log.info("No family given: generating from the transformer alone (omega = 0)")
     else:
         if family not in train_set.fam_to_idx:
             raise ValueError(f"Unknown family '{family}', expected one of {list(train_set.fam_to_idx)}")
         target_idx = train_set.fam_to_idx[family]
         target_labels = torch.full((n_seq,), target_idx, dtype=torch.long, device=device)
-        setting = f"{family}_lambda{guidance_scale}"
-        log.info(f"Steering towards '{family}' (class {target_idx}) with lambda = {guidance_scale}")
+        setting = f"{family}_omega{guidance_scale}"
+        log.info(f"Steering towards '{family}' (class {target_idx}) with omega = {guidance_scale}")
     
 
     log.info(f"Generating {n_seq} sequences of max length {max_seq_len}, batch size {batch_size}")
@@ -116,9 +116,6 @@ def main(cfg: DictConfig):
 
             # log p(x_i | x_<i, null), unconditionnal without labels
             logits_uncond = model(sequences, class_labels=None)[:, -1, :] #taking only the last position logits
-            # <PAD> and <BOS> must never be sampled
-            # So we put them to -infinity before the log softmax
-            logits_uncond[:, [pad_id, bos_id]] = float("-inf")
             log_p_uncond = torch.log_softmax(logits_uncond / temperature, dim=-1)
 
             if target_labels is None:
@@ -132,7 +129,10 @@ def main(cfg: DictConfig):
 
                 # (1 + w) * log_p_cond - w * log_p_uncond
                 log_p = (1.0 + guidance_scale) * log_p_cond - guidance_scale * log_p_uncond 
-    
+
+            # <PAD> and <BOS> must never be sampled
+            # So we put them to -infinity before the log softmax
+            log_p[:, [pad_id, bos_id]] = float("-inf")
             probs = torch.nn.functional.softmax(log_p, 1)
             residues = torch.multinomial(probs, 1)
 
@@ -163,7 +163,7 @@ def main(cfg: DictConfig):
             "sequence": decoded_sequences,
             "setting":  setting,
             "family":   family if family is not None else "none",
-            "lambda":   guidance_scale,
+            "omega":   guidance_scale,
         })
     out_file = Path(out_dir) / f"sequences_{setting}.csv"
     df_decoded.to_csv(out_file, index=False)
