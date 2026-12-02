@@ -75,6 +75,34 @@ for samples in $SETS; do
         --out "results/eval/$name" ${LIMIT:+--limit $LIMIT}
 done
 
+# mean_plddt back into the combined table. The run that wrote validation/summary.csv is the one
+# without --fold, because folding 10k sequences at once neither fits the wall nor keeps the sets in
+# separate pdb/ directories, so the column is missing from it. Every per-set run above writes its
+# own summary.csv indexed by the same `setting` string the sample CSVs carry, so the column joins
+# straight back on. A set that has not been folded stays empty rather than failing this.
+uv run python - <<'EOF'
+import pandas as pd
+from pathlib import Path
+
+combined = Path("results/eval/validation/summary.csv")
+summary = pd.read_csv(combined, index_col="setting")
+
+folded = [pd.read_csv(path, index_col="setting")
+          for path in sorted(Path("results/eval").glob("*/summary.csv"))
+          if path.parent.name != "validation"]
+plddt = pd.concat(folded).get("mean_plddt") if folded else None
+
+if plddt is None:
+    summary["mean_plddt"] = float("nan")
+else:
+    # Directories left over from an unrelated run can repeat a `setting`, and reindex refuses a
+    # duplicated index, so the first row for each one wins.
+    summary["mean_plddt"] = plddt[~plddt.index.duplicated()].reindex(summary.index)
+
+summary.to_csv(combined)
+print(f"mean_plddt joined for {summary['mean_plddt'].notna().sum()} of {len(summary)} sets")
+EOF
+
 # 3. Fold, secondary structure, compactness and structural diversity across the sets that have
 # structures, with control_real as the panel of real folds to score against.
 FOLDED=""
