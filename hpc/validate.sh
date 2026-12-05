@@ -102,13 +102,3 @@ else:
 summary.to_csv(combined)
 print(f"mean_plddt joined for {summary['mean_plddt'].notna().sum()} of {len(summary)} sets")
 EOF
-
-# 3. Fold, secondary structure, compactness and structural diversity across the sets that have
-# structures, with control_real as the panel of real folds to score against.
-FOLDED=""
-for samples in $SETS; do
-    name=$(basename "$samples" .csv)
-    [ -d "results/eval/$name/pdb" ] && FOLDED="$FOLDED $name=results/eval/$name"
-done
-uv run --group eval python eval/compare_structures.py --out results/structure_comparison \
-    --reference control_real --sets $FOLDED
